@@ -106,8 +106,18 @@ jobs:
             fi
           done
 
+          # The archives are built reproducibly: without these flags tar
+          # records the modification time of the binary and the owning user,
+          # so the same source produces a different archive — and therefore a
+          # different checksum — on every run. With them the checksum in
+          # SHA256SUMS describes the artefact's content rather than the
+          # moment it was built.
           for BIN in sentineld sentinel-privileged sntctl; do
-            tar -czf "$STAGE/$BIN-$TAG-linux-x86_64.tar.gz" -C target/release "$BIN"
+            tar --sort=name \
+                --mtime='@0' \
+                --owner=0 --group=0 --numeric-owner \
+                -czf "$STAGE/$BIN-$TAG-linux-x86_64.tar.gz" \
+                -C target/release "$BIN"
           done
 
           # The eBPF sources and the runtime configuration ship with the
