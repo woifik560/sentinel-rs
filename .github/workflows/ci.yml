@@ -134,4 +134,15 @@ jobs:
           # /mnt/vmtest. The command runs in the guest's "/", which is the
           # host's "/" and does not contain the checkout, so it has to cd
           # into the shared mount itself.
-          command: "cd /mnt/vmtest && cargo test --locked --workspace --tests"
+          #
+          # TMPDIR points at a tmpfs because /tmp in the guest is 9p-backed,
+          # and 9p does not implement POSIX advisory locks. SQLite relies on
+          # them, so a database created under the guest's /tmp fails with
+          # SQLITE_BUSY as soon as two connections overlap — which is what
+          # the storage concurrency test does.
+          #
+          # vmtest's init mounts a tmpfs at /run unconditionally, so tests
+          # that create temporary databases land on a filesystem that
+          # supports locking. Production keeps its database under
+          # /var/lib/sentinel, which is an ordinary filesystem.
+          command: "mkdir -p /run/sentinel-test-tmp && export TMPDIR=/run/sentinel-test-tmp && cd /mnt/vmtest && cargo test --locked --workspace --tests"

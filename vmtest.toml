@@ -22,5 +22,8 @@ kernel_args = "console=ttyS0 lsm=landlock,lockdown,yama,bpf quiet"
 # vmtest mounts the directory it was started from into the guest at
 # /mnt/vmtest and runs the command in the guest's "/", so the command has to
 # cd into that mount itself. (Its own "cd" is a no-op here: the config path
-# it is given is relative, so the base directory it computes is ".".)
-command = "cd /mnt/vmtest && cargo test --workspace --tests"
+# it is given is relative, so the base directory it computes is ".")
+#
+# TMPDIR is redirected to a tmpfs because the guest's /tmp is 9p-backed and
+# 9p does not implement POSIX advisory locks, which SQLite needs.
+command = "mkdir -p /run/sentinel-test-tmp && export TMPDIR=/run/sentinel-test-tmp && cd /mnt/vmtest && cargo test --workspace --tests"

@@ -128,6 +128,26 @@ contain the checkout; vmtest's own `cd` is a no-op because the action invokes
 it with a relative config path. The command therefore changes into
 `/mnt/vmtest`, where vmtest mounts the directory it was started from.
 
+## A real bug the Ring-0 job found
+
+Once the guest booted, the job caught a defect that the userspace CI run had
+not: `open_sqlite_connection()` ran `PRAGMA journal_mode = WAL` on every
+connection it opened.
+
+Changing the journal mode takes a brief exclusive lock on the database, and
+SQLite does not run the busy handler for it, so a reader opening a connection
+while another one was doing the same failed with `SQLITE_BUSY` instead of
+waiting for the 5 s busy timeout. The timeout never got a chance to apply.
+
+The journal mode is a property of the database file and persists, so it is now
+set once, in `initialize_database()`.
+
+The test that caught it was not actually concurrent — it inserted 20 records
+and then read them back in a sequential loop, so it only failed when the
+timing happened to line up. It now runs the reads on their own threads while
+a writer thread is still inserting, so the contention it claims to test is
+really there.
+
 ## Unsafe code
 
 `docs/UNSAFE_AUDIT.md` lists every remaining `unsafe` block with the
