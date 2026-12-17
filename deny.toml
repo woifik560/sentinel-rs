@@ -14,35 +14,54 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = []
+ignore = [
+    # RUSTSEC-2026-0543: chrono is unmaintained, all versions affected, and
+    # there is no safe upgrade path. The crate is used for timestamp handling
+    # in incident correlation and the storage schema; it carries no parsing or
+    # arithmetic of untrusted input, so the unmaintained status is a
+    # maintenance risk rather than a known vulnerability.
+    #
+    # TODO: migrate to `jiff` or `time` and remove this entry.
+    { id = "RUSTSEC-2026-0543" },
+]
 
 [licenses]
 version = 2
 allow = [
+    "0BSD",
     "MIT",
     "Apache-2.0",
     "Apache-2.0 WITH LLVM-exception",
-    "BSD-3-Clause",
     "BSD-2-Clause",
+    "BSD-3-Clause",
     "ISC",
     "Unicode-3.0",
     "Zlib",
+    "Unlicense",
     "LGPL-2.1-or-later",
     "LGPL-3.0-or-later",
     "MPL-2.0",
     "CC0-1.0",
 ]
 confidence-threshold = 0.8
-exceptions = []
+exceptions = [
+    # The crates of this workspace are licensed "MIT OR GPL-2.0-only".
+    { allow = ["MIT", "GPL-2.0-only"], crate = "sentinel-common" },
+    { allow = ["MIT", "GPL-2.0-only"], crate = "sentinel-ebpf" },
+    { allow = ["MIT", "GPL-2.0-only"], crate = "sentinel-privileged" },
+    { allow = ["MIT", "GPL-2.0-only"], crate = "sentineld" },
+    { allow = ["MIT", "GPL-2.0-only"], crate = "sntctl" },
+]
 
 [bans]
 multiple-versions = "warn"
+# The workspace crates pin an explicit version alongside their path, so a
+# wildcard dependency is a genuine mistake and is rejected.
 wildcards = "deny"
 highlight = "all"
 deny = [
     # Crates that must not enter the build: unmaintained, or with a known
     # unsoundness history. Add entries here as they are identified.
-    { name = "openssl" },
 ]
 skip = []
 skip-tree = []

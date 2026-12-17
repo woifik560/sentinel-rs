@@ -8,7 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
-sentinel-common = { path = "../sentinel-common" }
+sentinel-common = { path = "../sentinel-common", version = "0.2.1" }
 aya = { version = "0.13", default-features = false }
 tokio = { workspace = true }
 serde = { workspace = true }
