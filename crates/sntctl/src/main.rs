@@ -28,7 +28,7 @@ use commands::{
 };
 
 #[derive(Parser, Debug)]
-#[command(name = "sntctl", author = "woifik560", version = "0.2.1")]
+#[command(name = "sntctl", author = "woifik560", version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "CLI management and triage tool for Sentinel-RS headless HIPS/EDR agent")]
 struct Cli {
     /// Path to Sentinel Unix Domain Socket

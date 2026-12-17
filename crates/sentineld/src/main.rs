@@ -40,7 +40,7 @@ use sentineld::verdict::VerdictRouter;
 use sentineld::verdict_cache::VerdictDecisionCache;
 
 #[derive(Parser, Debug)]
-#[command(name = "sentineld", author = "woifik560", version = "0.2.0")]
+#[command(name = "sentineld", author = "woifik560", version = env!("CARGO_PKG_VERSION"))]
 #[command(about = "Deterministic eBPF host firewall and integrity daemon for Linux Desktop")]
 struct Cli {
     /// Path to configuration file
