@@ -4,7 +4,13 @@ use rusqlite::{Connection, Result};
 use tracing::info;
 
 pub fn initialize_database(conn: &mut Connection) -> Result<()> {
-    // 1. Enable WAL mode and performance pragmas
+    // 1. Enable WAL mode and performance pragmas.
+    //
+    // The journal mode is set here, once, and not on every connection:
+    // `PRAGMA journal_mode = WAL` takes a brief exclusive lock and SQLite
+    // does not run the busy handler for it, so setting it per connection
+    // makes concurrent readers fail with SQLITE_BUSY instead of waiting.
+    // The mode is a property of the database file and persists.
     conn.execute_batch(
         "PRAGMA journal_mode = WAL;
          PRAGMA synchronous = NORMAL;

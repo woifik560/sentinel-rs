@@ -54,12 +54,17 @@ pub fn get_available_disk_space_mb(path: &Path) -> u64 {
 }
 
 /// Open an SQLite connection configured with WAL mode, foreign keys, and 5-second busy timeout.
+///
+/// The journal mode is deliberately NOT set here. `PRAGMA journal_mode = WAL`
+/// needs a brief exclusive lock on the database, and SQLite does not run the
+/// busy handler for it, so setting it on every connection makes concurrent
+/// readers fail with SQLITE_BUSY instead of waiting. The mode is a property
+/// of the database file, so it is set once, when the schema is initialised.
 pub fn open_sqlite_connection(path: &Path) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_millis(5000))?;
     conn.execute_batch(
-        "PRAGMA journal_mode = WAL;
-         PRAGMA synchronous = NORMAL;
+        "PRAGMA synchronous = NORMAL;
          PRAGMA foreign_keys = ON;
          PRAGMA busy_timeout = 5000;",
     )?;
@@ -420,6 +425,13 @@ mod tests {
         let _ = std::fs::create_dir_all(&temp_dir);
         let db_file = temp_dir.join("test.db");
 
+        // The journal mode is set during initialisation, not on every
+        // connection, so initialise the database first.
+        {
+            let mut conn = open_sqlite_connection(&db_file).expect("Failed to open connection");
+            initialize_database(&mut conn).expect("Failed to initialise database");
+        }
+
         let conn = open_sqlite_connection(&db_file).expect("Failed to open connection");
         let journal_mode: String = conn
             .query_row("PRAGMA journal_mode;", [], |r| r.get(0))
@@ -466,16 +478,52 @@ mod tests {
             storage.queue_incident(record);
         }
 
-        // Concurrently query without SQLITE_BUSY error
-        let mut success_reads = 0;
-        for _ in 0..10 {
-            if storage.list_incidents(50, 0).is_ok() {
-                success_reads += 1;
-            }
-        }
+        // Query concurrently, while the writer thread is still inserting.
+        // The reads run on their own threads so that they really overlap the
+        // writes: a sequential loop would not exercise the contention this
+        // test is about.
+        let writer = {
+            let storage = storage.clone();
+            std::thread::spawn(move || {
+                for i in 0..200 {
+                    let record = StoredIncidentRecord {
+                        incident_id: format!("inc-concurrent-{}", i),
+                        created_at: Utc::now(),
+                        updated_at: Utc::now(),
+                        severity: "HIGH".into(),
+                        risk_score: 85,
+                        process_key: "123:456".into(),
+                        status: "ACTIVE".into(),
+                        verdict: "BLOCK".into(),
+                        human_summary: format!("Incident test {}", i),
+                        details_json: "{}".into(),
+                    };
+                    storage.queue_incident(record);
+                }
+            })
+        };
+
+        let readers: Vec<_> = (0..10)
+            .map(|_| {
+                let storage = storage.clone();
+                std::thread::spawn(move || {
+                    let mut ok = 0;
+                    for _ in 0..20 {
+                        if storage.list_incidents(50, 0).is_ok() {
+                            ok += 1;
+                        }
+                    }
+                    ok
+                })
+            })
+            .collect();
+
+        let success_reads: usize = readers.into_iter().map(|r| r.join().unwrap()).sum();
+        writer.join().unwrap();
+
         assert_eq!(
-            success_reads, 10,
-            "All 10 concurrent reads must succeed without SQLITE_BUSY"
+            success_reads, 200,
+            "All 200 concurrent reads must succeed without SQLITE_BUSY"
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
