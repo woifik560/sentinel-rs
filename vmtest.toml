@@ -19,4 +19,8 @@ kernel_url = "https://github.com/danobi/vmtest/releases/download/test_assets/bzI
 # makes the guest look for a ramdisk that does not exist and panic with
 # "VFS: Unable to mount root fs on unknown-block(0,0)".
 kernel_args = "console=ttyS0 lsm=landlock,lockdown,yama,bpf quiet"
-command = "cargo test --workspace --tests"
+# vmtest mounts the directory it was started from into the guest at
+# /mnt/vmtest and runs the command in the guest's "/", so the command has to
+# cd into that mount itself. (Its own "cd" is a no-op here: the config path
+# it is given is relative, so the base directory it computes is ".".)
+command = "cd /mnt/vmtest && cargo test --workspace --tests"

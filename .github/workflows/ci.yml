@@ -128,4 +128,10 @@ jobs:
           # the 9p root and make the guest look for a ramdisk that does not
           # exist.
           kernel_args: "console=ttyS0 lsm=landlock,lockdown,yama,bpf quiet"
-          command: "cargo test --locked --workspace --tests"
+          # The guest's root filesystem is the host's root filesystem served
+          # over 9p, and vmtest additionally mounts the directory it was
+          # started from (the runner workspace) into the guest at
+          # /mnt/vmtest. The command runs in the guest's "/", which is the
+          # host's "/" and does not contain the checkout, so it has to cd
+          # into the shared mount itself.
+          command: "cd /mnt/vmtest && cargo test --locked --workspace --tests"
