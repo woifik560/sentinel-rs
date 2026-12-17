@@ -12,5 +12,9 @@
 name = "linux-6.x-ring0-bpf-lsm"
 # Path to host kernel or custom bzImage
 kernel = "/boot/vmlinuz"
-kernel_args = "console=ttyS0 root=/dev/ram0 rw lsm=landlock,lockdown,yama,bpf quiet"
+# Do not set `root=` here: vmtest serves the guest root filesystem over 9p
+# and mounts it at the kernel's default root device, so a `root=` of its own
+# makes the guest look for a ramdisk that does not exist and panic with
+# "VFS: Unable to mount root fs on unknown-block(0,0)".
+kernel_args = "console=ttyS0 lsm=landlock,lockdown,yama,bpf quiet"
 command = "cargo test --workspace --tests"

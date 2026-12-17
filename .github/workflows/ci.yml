@@ -118,5 +118,13 @@ jobs:
         with:
           name: "linux-6.x-ring0-bpf-lsm"
           kernel: "./bzImage-6.x"
-          kernel_args: "console=ttyS0 root=/dev/ram0 rw lsm=landlock,lockdown,yama,bpf quiet"
+          # NOTE: do not set `root=` here.
+          #
+          # vmtest serves the guest root filesystem over 9p and mounts it at
+          # the kernel's default root device (/dev/root), so the kernel
+          # command line must not carry a `root=` of its own. Setting
+          # `root=/dev/ram0` makes the guest look for a ramdisk that does not
+          # exist and the VM panics with "VFS: Unable to mount root fs on
+          # unknown-block(0,0)" before the test suite ever runs.
+          kernel_args: "console=ttyS0 lsm=landlock,lockdown,yama,bpf quiet"
           command: "cargo test --locked --workspace --tests"
