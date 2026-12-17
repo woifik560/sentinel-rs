@@ -133,10 +133,9 @@ enum Commands {
 fn is_root() -> bool {
     #[cfg(unix)]
     {
-        extern "C" {
-            fn geteuid() -> u32;
-        }
-        unsafe { geteuid() == 0 }
+        // nix::unistd::geteuid is a safe wrapper: no raw FFI declaration and
+        // no unsafe block needed.
+        nix::unistd::geteuid().is_root()
     }
     #[cfg(not(unix))]
     {

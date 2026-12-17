@@ -970,6 +970,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "clap",
+ "nix",
  "sentinel-common",
  "serde",
  "serde_json",

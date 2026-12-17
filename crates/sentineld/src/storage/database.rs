@@ -35,14 +35,19 @@ pub struct StorageManager {
 pub fn get_available_disk_space_mb(path: &Path) -> u64 {
     #[cfg(unix)]
     {
-        use std::ffi::CString;
-        use std::mem::MaybeUninit;
-        let c_path = CString::new(path.to_string_lossy().as_bytes()).unwrap_or_default();
-        let mut stat = MaybeUninit::<libc::statvfs>::uninit();
-        if unsafe { libc::statvfs(c_path.as_ptr(), stat.as_mut_ptr()) } == 0 {
-            let s = unsafe { stat.assume_init() };
-            let free_bytes = s.f_bavail * s.f_frsize;
-            return free_bytes / (1024 * 1024);
+        // nix::sys::statvfs::statvfs is a safe wrapper around the libc call:
+        // it allocates and initialises the statvfs struct itself, so there is
+        // no MaybeUninit to assume_init and no raw pointer to get wrong.
+        match nix::sys::statvfs::statvfs(path) {
+            Ok(s) => {
+                // blocks_available() is f_bavail (blocks available to an
+                // unprivileged user); fragment_size() is f_frsize.
+                let free_bytes = s.blocks_available() * s.fragment_size();
+                return free_bytes / (1024 * 1024);
+            }
+            Err(e) => {
+                tracing::warn!("statvfs failed for {}: {}", path.display(), e);
+            }
         }
     }
     1024
