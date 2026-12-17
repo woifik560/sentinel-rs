@@ -294,6 +294,41 @@ sudo ./tests/run_live_vm_tests.sh
 
 ---
 
+## Проверка подлинности релизов
+
+Каждый опубликованный релиз подписан. Подпись — keyless-подпись Sigstore: сертификат
+выдаётся OIDC-идентификатором запуска GitHub Actions и привязывает артефакт к этому
+репозиторию, этому workflow и этому коммиту. Закрытый ключ в репозитории не хранится,
+а сертификат попадает в публичный лог прозрачности Sigstore, поэтому поддельный или
+«задним числом» выпущенный сертификат обнаруживается.
+
+Артефакты релиза: архивы `sentineld`, `sentinel-privileged` и `sntctl`, манифест
+`SHA256SUMS`, исходники eBPF-программ, конфигурация, а также `.bundle`-файлы с
+подписями и инструкция `VERIFYING.md`.
+
+Проверка контрольных сумм и подписи манифеста:
+
+```bash
+cosign verify-blob \
+  --certificate-identity-regexp '^https://github\.com/woifik560/sentinel-rs/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --bundle SHA256SUMS.bundle \
+  SHA256SUMS
+sha256sum --check SHA256SUMS
+```
+
+Проверка отдельного бинарника:
+
+```bash
+cosign verify-blob \
+  --certificate-identity-regexp '^https://github\.com/woifik560/sentinel-rs/\.github/workflows/release\.yml@refs/tags/v' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --bundle sentineld-<версия>-linux-x86_64.tar.gz.bundle \
+  sentineld-<версия>-linux-x86_64.tar.gz
+```
+
+---
+
 ## Архитектурная и техническая документация
 
 Подробная проектная и аудиторская документация доступна в каталоге `docs/`:

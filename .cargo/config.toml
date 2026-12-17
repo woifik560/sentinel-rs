@@ -1,0 +1,18 @@
+# Cargo resolver settings for the Sentinel-RS workspace.
+#
+# `incompatible-rust-versions = "fallback"` makes Cargo pick the newest
+# dependency version that still compiles with the toolchain in use, instead of
+# the newest version that exists.
+#
+# This matters because the workspace's dependencies are updated by Dependabot,
+# which opens pull requests unattended. Without this setting, a routine bump
+# can pull a transitive dependency that requires a newer compiler (for example
+# `aya` 0.16, which needs rustc 1.98) and the pull request fails to build
+# for a reason that has nothing to do with the change it proposes.
+#
+# With the setting, the resolver falls back to the newest compatible version
+# and the build stays green; the incompatible bump can then be taken up
+# deliberately, together with the `rust-version` in the workspace manifest.
+
+[resolver]
+incompatible-rust-versions = "fallback"

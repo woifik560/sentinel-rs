@@ -154,12 +154,47 @@ really there.
 invariant it depends on. Two blocks that did not need to exist were removed in
 favour of safe `nix` wrappers (`statvfs`, `geteuid`).
 
+## Release signing
+
+Release artefacts were published unsigned, so a user who downloaded a binary
+from a GitHub release had no way to tell an authentic build from a modified
+one. `release.yml` now signs every artefact.
+
+The signature is a Sigstore keyless signature. The certificate is issued
+against the GitHub Actions OIDC identity of the workflow run, so it binds the
+artefact to this repository, this workflow and this commit without a
+long-lived private key living in the repository, and it is recorded in the
+public Sigstore transparency log, which makes a backdated certificate
+detectable.
+
+The release contains the three binaries as archives, the eBPF sources, the
+runtime configuration, a `SHA256SUMS` manifest and the `VERIFYING.md`
+instructions. The manifest is signed as well, so one signature covers the
+whole release; every archive is also signed individually, so a user who
+downloads a single binary does not have to trust the manifest.
+
+## Dependency updates and the MSRV
+
+The workspace declares `rust-version = "1.89"`, the highest version any
+current dependency requires (`rusqlite` 0.43), and `.cargo/config.toml` sets
+`incompatible-rust-versions = "fallback"`. Together these make Cargo pick the
+newest dependency version that still compiles with the pinned toolchain.
+
+Without them, the unattended dependency updater can propose a bump that
+cannot build: `aya` 0.16 requires rustc 1.98, and `uuid` 1.16 and newer pull
+`getrandom` 0.4, which requires `wasip2`. The `uuid` constraint is pinned to
+`<= 1.15` in both crates that use it, with the reason recorded next to it.
+
 ## Still open
 
 - `chrono` is unmaintained as of RUSTSEC-2026-0543, with no safe upgrade
   available. It is ignored in `deny.toml` with a TODO to migrate to `jiff` or
   `time`. It is used for timestamp handling in incident correlation and the
   storage schema, and does no parsing or arithmetic of untrusted input.
+- The `aya` dependency is pinned to `0.13`, because `aya 0.16` requires
+  rustc 1.98 and the toolchain this project builds with is 1.95. The
+  dependency updater proposes the bump; it cannot be merged until the
+  toolchain is updated.
 - The Ring-0 guest uses a kernel from the vmtest project. That kernel's LSM
   configuration is not under this repository's control, so the test asserts
   the loader's behaviour and skips the strict LSM assertion when BPF LSM is

@@ -11,6 +11,16 @@ members = [
 [workspace.package]
 version = "0.2.1"
 edition = "2021"
+# Minimum Supported Rust Version.
+#
+# 1.89 is the highest `rust-version` any current dependency declares
+# (`rusqlite` 0.43 requires 1.89). Declaring it explicitly does two things:
+# it gives a clear error instead of an obscure one when the toolchain is too
+# old, and it switches Cargo to the MSRV-aware resolver, which then refuses to
+# select dependency versions that need a newer compiler. Without it, a
+# routine `cargo update` can pull a transitive dependency that raises the
+# effective MSRV and break the build on the pinned toolchain.
+rust-version = "1.89"
 authors = ["woifik560"]
 license = "MIT OR GPL-2.0-only"
 repository = "https://github.com/woifik560/sentinel-rs"
