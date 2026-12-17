@@ -56,9 +56,10 @@ Sentinel-RS is engineered as an autonomous, high-assurance Linux Host Intrusion 
 ## 3. Privilege Boundaries & Authentication
 
 ### 3.1 Privileged Helper Authentication (`SO_PEERCRED`)
-- The privileged socket `/run/sentinel/privileged.sock` is locked down to mode `0600` (`root:root`).
+- The privileged socket `/run/sentinel/privileged.sock` is locked down to mode `0660`, owner `root`, group `sentinel` (the unprivileged daemon's group). It falls back to `0600` when no `sentinel` account exists.
 - Each inbound connection is verified using kernel-level socket options (`getsockopt(stream, SOL_SOCKET, SO_PEERCRED)`).
-- If `creds.uid != 0`, the helper immediately terminates the socket connection.
+- Connections whose UID is neither root nor the `sentinel` service account are rejected and closed without being served.
+- A request that carries no usable process identity anchor (`expected_start_time` and `expected_exe` both absent or empty) is rejected: the helper never signals a process it has not identified. See [PRIVILEGE_MODEL.md](PRIVILEGE_MODEL.md) for the full invariant list.
 
 ### 3.2 Management IPC RBAC & Supplementary Groups
 The management socket `/run/sentinel/sentinel.sock` enforces three roles:

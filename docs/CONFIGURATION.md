@@ -39,6 +39,13 @@ prompt_timeout_secs = 10
 # Audit-only mode flag (logs all security events without blocking)
 audit_only = false
 
+# NFQUEUE fail-safe mode when the userspace daemon is unavailable.
+#   true  -> netfilter accepts the packet (fail-open). Desktop-friendly: a
+#            daemon crash does not cut the user off from the network.
+#   false -> netfilter drops the packet (fail-closed). Use this on servers:
+#            traffic that cannot be inspected must not pass uninspected.
+nfqueue_bypass = true
+
 [socket]
 # Privileged administrative Unix domain socket
 path = "/run/sentinel/sentinel.sock"

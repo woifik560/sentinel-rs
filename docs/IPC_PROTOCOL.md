@@ -3,8 +3,12 @@
 ## 1. Transport & Framing
 
 Communication between the management CLI (`sntctl`) and the daemon (`sentineld`) occurs via Unix Domain Sockets:
-- **Privileged**: `/run/sentinel/sentinel.sock` (mode: `0660`, owner: `root:root`)
-- **Read-Only**: `/run/sentinel/sentinel-ro.sock` (mode: `0666`, owner: `root:root`)
+- **Privileged**: `/run/sentinel/sentinel.sock` (mode: `0660`, owner: `sentinel:sentinel`, group also set to the configured operator group `SENTINEL_OPERATOR_GID`, default `sentinel`)
+- **Read-Only**: `/run/sentinel/sentinel-ro.sock` (mode: `0666`, owner: `sentinel:sentinel`)
+
+The daemon runs as `User=sentinel`/`Group=sentinel`, so the sockets are owned by
+that account rather than by root; access is granted through group membership
+and the kernel-level credential check on connect.
 
 Framing uses **JSON Lines (JSONL)**:
 - Each message is a complete UTF-8 JSON object terminated by a single newline character (`\n`).
