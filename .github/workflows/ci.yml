@@ -105,26 +105,27 @@ jobs:
       - name: Pre-build test binaries on host runner
         run: cargo test --locked --workspace --tests --no-run
 
-      - name: Prepare host Linux 6.x kernel for QEMU boot
-        run: |
-          KVER=$(uname -r)
-          echo "Host kernel version: $KVER"
-          sudo chmod +r /boot/vmlinuz-$KVER
-          sudo cp -L /boot/vmlinuz-$KVER ./bzImage-6.x
-          ls -lh ./bzImage-6.x
-
       - name: Run Ring-0 test suite in QEMU VM via vmtest
         uses: danobi/vmtest-action@c0fe6f82e21db9b9a8105f2a385e8a6e3fff2d23 # master
         with:
           name: "linux-6.x-ring0-bpf-lsm"
-          kernel: "./bzImage-6.x"
+          # The kernel must be one that vmtest can drive: the guest root
+          # filesystem is served over 9p, so the kernel needs 9p built in
+          # (NET_9P, NET_9P_VIRTIO, 9P_FS). The distribution kernels do not
+          # carry it that way — they ship 9p as a module, which the early
+          # root mount cannot load — so the guest panics with
+          # "VFS: Unable to mount root fs on unknown-block(0,0)".
+          #
+          # vmtest publishes prebuilt kernels with 9p enabled; v6.12 is used
+          # to match the supported kernel range (>= 6.1).
+          kernel_url: https://github.com/danobi/vmtest/releases/download/test_assets/bzImage-v6.12-default
           # NOTE: do not set `root=` here.
           #
           # vmtest serves the guest root filesystem over 9p and mounts it at
-          # the kernel's default root device (/dev/root), so the kernel
-          # command line must not carry a `root=` of its own. Setting
-          # `root=/dev/ram0` makes the guest look for a ramdisk that does not
-          # exist and the VM panics with "VFS: Unable to mount root fs on
-          # unknown-block(0,0)" before the test suite ever runs.
+          # the kernel's default root device, so the kernel command line must
+          # not carry a `root=` of its own. The kernel takes the last
+          # "root=" on the command line, so an explicit one would override
+          # the 9p root and make the guest look for a ramdisk that does not
+          # exist.
           kernel_args: "console=ttyS0 lsm=landlock,lockdown,yama,bpf quiet"
           command: "cargo test --locked --workspace --tests"

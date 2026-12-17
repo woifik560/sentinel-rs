@@ -10,8 +10,10 @@
 
 [[target]]
 name = "linux-6.x-ring0-bpf-lsm"
-# Path to host kernel or custom bzImage
-kernel = "/boot/vmlinuz"
+# The kernel must have 9p built in (NET_9P, NET_9P_VIRTIO, 9P_FS): vmtest
+# serves the guest root filesystem over 9p, and the early root mount cannot
+# load 9p as a module. Distribution kernels therefore do not work here.
+kernel_url = "https://github.com/danobi/vmtest/releases/download/test_assets/bzImage-v6.12-default"
 # Do not set `root=` here: vmtest serves the guest root filesystem over 9p
 # and mounts it at the kernel's default root device, so a `root=` of its own
 # makes the guest look for a ramdisk that does not exist and panic with
