@@ -22,6 +22,8 @@ pub enum MechanismState {
     Degraded,
     /// Initialization or execution failed with an error.
     Failed,
+    /// Explicitly disabled by policy or configuration.
+    Disabled,
 }
 
 impl std::fmt::Display for MechanismState {
@@ -33,6 +35,7 @@ impl std::fmt::Display for MechanismState {
             MechanismState::Active => write!(f, "ACTIVE"),
             MechanismState::Degraded => write!(f, "DEGRADED"),
             MechanismState::Failed => write!(f, "FAILED"),
+            MechanismState::Disabled => write!(f, "DISABLED"),
         }
     }
 }
@@ -89,6 +92,12 @@ pub enum SubsystemId {
     BpfLsm,
     RequiredBpfPrograms,
     RingBuffer,
+    BpfMaps,
+    Tracepoints,
+    Fanotify,
+    Nfqueue,
+    Nftables,
+    PrivilegedHelper,
     EventCollector,
     BehaviorEngine,
     PolicyEngine,
@@ -106,6 +115,12 @@ impl SubsystemId {
             SubsystemId::BpfLsm => "bpf_lsm",
             SubsystemId::RequiredBpfPrograms => "required_bpf_programs",
             SubsystemId::RingBuffer => "ring_buffer",
+            SubsystemId::BpfMaps => "bpf_maps",
+            SubsystemId::Tracepoints => "tracepoints",
+            SubsystemId::Fanotify => "fanotify",
+            SubsystemId::Nfqueue => "nfqueue",
+            SubsystemId::Nftables => "nftables",
+            SubsystemId::PrivilegedHelper => "privileged_helper",
             SubsystemId::EventCollector => "event_collector",
             SubsystemId::BehaviorEngine => "behavior_engine",
             SubsystemId::PolicyEngine => "policy_engine",

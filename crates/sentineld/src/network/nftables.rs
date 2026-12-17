@@ -29,6 +29,27 @@ pub struct SelectivePolicy {
 
 pub struct NftablesManager;
 
+/// NFQUEUE fail-safe mode, set once from the configuration at startup.
+///
+/// `true`  -> the queue is bypassed when the daemon is down (fail-open).
+/// `false` -> traffic is dropped instead (fail-closed).
+static NFQUEUE_BYPASS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// Sets the NFQUEUE fail-safe mode for the whole daemon.
+pub fn set_nfqueue_bypass(enabled: bool) {
+    NFQUEUE_BYPASS.store(enabled, std::sync::atomic::Ordering::SeqCst);
+    if enabled {
+        info!("NFQUEUE fail-safe: BYPASS enabled (fail-open when the daemon is down)");
+    } else {
+        info!("NFQUEUE fail-safe: BYPASS disabled (fail-closed when the daemon is down)");
+    }
+}
+
+/// Returns the current NFQUEUE fail-safe mode.
+pub fn nfqueue_bypass() -> bool {
+    NFQUEUE_BYPASS.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 impl NftablesManager {
     /// Locate the `nft` binary on the system.
     pub fn nft_bin() -> PathBuf {
@@ -125,39 +146,12 @@ impl NftablesManager {
         Ok(())
     }
 
-    /// Execute an atomic batch script of nft commands via stdin (`nft -f -`).
-    /// All rules are applied in a single kernel transaction without flushing foreign tables!
-    pub fn run_nft_batch(batch_script: &str) -> anyhow::Result<()> {
-        // Step 1: Pre-validate syntax before touching kernel netfilter state
-        Self::validate_ruleset_syntax(batch_script)?;
-
-        // Step 2: Privilege separation - delegate to privileged helper if available
-        let priv_client = sentinel_privileged::client::PrivilegedClient::default();
-        if priv_client.is_available() {
-            info!("Privilege separation: delegating nftables batch to sentinel-privileged helper via /run/sentinel/privileged.sock");
-            #[allow(deprecated)]
-            match priv_client.execute_sync(&sentinel_privileged::PrivilegedOp::ApplyNftablesBatch {
-                batch: batch_script.to_string(),
-            }) {
-                Ok(sentinel_privileged::PrivilegedResult::Ok(_)) => {
-                    info!("Privileged helper successfully applied nftables batch.");
-                    return Ok(());
-                }
-                Ok(sentinel_privileged::PrivilegedResult::Error { code, message }) => {
-                    warn!("Privileged helper returned error ({code}): {message}. Attempting direct fallback if capabilities permit.");
-                }
-                Err(e) => {
-                    warn!("Failed to communicate with privileged helper: {e}. Falling back to direct execution.");
-                }
-            }
-        } else {
-            info!("Privileged helper not available at /run/sentinel/privileged.sock. Executing nft directly.");
-        }
-
-        Self::run_direct_nft_batch(batch_script)
-    }
-
     /// Executes a strongly-typed firewall operation, delegating to sentinel-privileged if available.
+    ///
+    /// A *rejection* by the privileged helper is terminal: the helper is the
+    /// authority on what may be applied, and retrying the same operation locally
+    /// would execute exactly what the helper just refused. The direct fallback is
+    /// only used when the helper socket is genuinely absent.
     pub fn execute_firewall_op(op: sentinel_privileged::FirewallOperation) -> anyhow::Result<()> {
         let priv_client = sentinel_privileged::client::PrivilegedClient::default();
         if priv_client.is_available() {
@@ -172,8 +166,14 @@ impl NftablesManager {
                     return Ok(());
                 }
                 Ok(sentinel_privileged::PrivilegedResult::Error { code, message }) => {
-                    warn!(
-                        "Privileged helper returned error ({code}): {message}. Attempting direct fallback if capabilities permit."
+                    error!(
+                        "SECURITY: privileged helper REJECTED firewall operation ({}: {}). Not retrying locally.",
+                        code, message
+                    );
+                    anyhow::bail!(
+                        "privileged helper rejected the firewall operation ({}): {}",
+                        code,
+                        message
                     );
                 }
                 Err(e) => {
@@ -208,6 +208,7 @@ impl NftablesManager {
                 trusted_ssh_ips,
                 blocked_ips,
                 blocked_ports,
+                use_bypass,
             } => {
                 let isolation_tier = match tier.as_str() {
                     "None" => IsolationTier::None,
@@ -224,6 +225,7 @@ impl NftablesManager {
                     isolation_tier,
                     &trusted_ssh_ips,
                     &selective_policy,
+                    use_bypass,
                 );
                 Self::run_direct_nft_batch(&batch)
             }
@@ -287,7 +289,12 @@ impl NftablesManager {
     }
 
     /// Configure kernel nftables rules for diverting SO_MARK traffic to NFQUEUE atomically and idempotently.
-    pub fn setup_rules(use_bypass: bool) -> anyhow::Result<()> {
+    ///
+    /// The NFQUEUE fail-safe mode comes from the global configuration
+    /// (`nfqueue_bypass`), so the holding rules and the isolation tiers always
+    /// agree on whether a stopped daemon means "bypass" or "drop".
+    pub fn setup_rules() -> anyhow::Result<()> {
+        let use_bypass = nfqueue_bypass();
         info!(
             "Configuring hardened nftables hook for Sentinel SO_MARK -> NFQUEUE ({}, bypass={})",
             SENTINEL_NFQUEUE_NUM, use_bypass
@@ -303,6 +310,7 @@ impl NftablesManager {
             tier,
             trusted_ssh_ips,
             &SelectivePolicy::default(),
+            nfqueue_bypass(),
         )
     }
 
@@ -311,10 +319,11 @@ impl NftablesManager {
         tier: IsolationTier,
         trusted_ssh_ips: &[String],
         selective_policy: &SelectivePolicy,
+        use_bypass: bool,
     ) -> String {
+        let bypass_flag = if use_bypass { " bypass" } else { "" };
         match tier {
             IsolationTier::None => {
-                let bypass_flag = " bypass";
                 format!(
                     "add table inet sentinel\n\
                      delete table inet sentinel\n\
@@ -369,9 +378,9 @@ impl NftablesManager {
                      add rule inet sentinel output ip6 daddr @blocked_v6 counter drop\n\
                      {}\
                      add rule inet sentinel output ct state established,related accept\n\
-                     add rule inet sentinel output meta mark & 0xff800000 == 0x5e800000 counter queue num 100 bypass\n\
-                     add rule inet sentinel output ct state new meta mark & 0xff800000 == 0x5e000000 counter queue num 100 bypass\n",
-                    set_elements, port_rules
+                     add rule inet sentinel output meta mark & 0xff800000 == 0x5e800000 counter queue num {}{}\n\
+                     add rule inet sentinel output ct state new meta mark & 0xff800000 == 0x5e000000 counter queue num {}{}\n",
+                    set_elements, port_rules, SENTINEL_NFQUEUE_NUM, bypass_flag, SENTINEL_NFQUEUE_NUM, bypass_flag
                 )
             }
             IsolationTier::Restricted => {
@@ -478,14 +487,17 @@ impl NftablesManager {
                 trusted_ssh_ips: trusted_ssh_ips.to_vec(),
                 blocked_ips,
                 blocked_ports: policy.blocked_ports.clone(),
+                use_bypass: nfqueue_bypass(),
             });
         if let Err(ref e) = res {
+            // A failed containment must never be reported as a success: the
+            // operator has to know that the host is no longer isolated.
             error!(
-                "Failed to apply isolation tier {:?}: {}. Attempting rollback to default rules...",
+                "CRITICAL: failed to apply isolation tier {:?}: {}. Rolling back to default (accept-all) rules — network containment is NOT in effect.",
                 tier, e
             );
             if tier != IsolationTier::None {
-                let _ = Self::setup_rules(true);
+                let _ = Self::setup_rules();
             }
         }
         res

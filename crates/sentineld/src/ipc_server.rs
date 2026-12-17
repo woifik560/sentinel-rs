@@ -187,6 +187,24 @@ impl IpcServer {
                     )
                 },
             )?;
+
+            // Give the management socket to the operator group, so that the
+            // documented `Operator` role is granted by the filesystem and not
+            // only by an accident of the unit file's Group= setting.
+            if let Some(gid) = operator_gid() {
+                use nix::unistd::{Gid, Uid};
+                if let Err(e) = nix::unistd::chown(
+                    &mgmt_path,
+                    Some(Uid::from_raw(u32::MAX)),
+                    Some(Gid::from_raw(gid)),
+                ) {
+                    warn!(
+                        "Failed to set operator group on {}: {}",
+                        mgmt_path.display(),
+                        e
+                    );
+                }
+            }
         }
 
         info!(
@@ -357,20 +375,13 @@ impl IpcServer {
     }
 }
 
-/// Authenticate peer credentials with SO_PEERCRED RBAC validation.
-pub fn verify_peer_client(stream: &UnixStream, is_management: bool) -> anyhow::Result<ClientRole> {
-    let creds = getsockopt(stream, PeerCredentials)?;
-    let peer_uid = creds.uid();
-    let peer_gid = creds.gid();
-    let peer_pid = creds.pid();
-
-    // 1. Root UID is always RootAdmin
-    if peer_uid == 0 {
-        return Ok(ClientRole::RootAdmin);
-    }
-
-    // Resolve explicitly configured Sentinel operator group
-    let operator_gid: Option<u32> = std::env::var("SENTINEL_OPERATOR_GID")
+/// Resolves the group whose members are allowed the `Operator` role.
+///
+/// Configured through `SENTINEL_OPERATOR_GID`, defaulting to the `sentinel`
+/// group. The same value is used to set the group ownership of the management
+/// socket, so that the documented role model actually matches the filesystem.
+pub fn operator_gid() -> Option<u32> {
+    std::env::var("SENTINEL_OPERATOR_GID")
         .ok()
         .and_then(|s| s.parse::<u32>().ok())
         .or_else(|| {
@@ -385,7 +396,23 @@ pub fn verify_peer_client(stream: &UnixStream, is_management: bool) -> anyhow::R
             {
                 None
             }
-        });
+        })
+}
+
+/// Authenticate peer credentials with SO_PEERCRED RBAC validation.
+pub fn verify_peer_client(stream: &UnixStream, is_management: bool) -> anyhow::Result<ClientRole> {
+    let creds = getsockopt(stream, PeerCredentials)?;
+    let peer_uid = creds.uid();
+    let peer_gid = creds.gid();
+    let peer_pid = creds.pid();
+
+    // 1. Root UID is always RootAdmin
+    if peer_uid == 0 {
+        return Ok(ClientRole::RootAdmin);
+    }
+
+    // Resolve explicitly configured Sentinel operator group
+    let operator_gid: Option<u32> = operator_gid();
 
     let is_in_operator_group = if let Some(op_gid) = operator_gid {
         if peer_gid == op_gid {
@@ -684,7 +711,13 @@ async fn handle_client(
                             _ => {}
                         }
                     } else {
-                        warn!("Failed to parse IPC message '{}'", text);
+                        // Do not echo raw client input into the log: it is
+                        // unauthenticated and may carry terminal escape
+                        // sequences or forged log lines. Record the size only.
+                        warn!(
+                            "Failed to parse IPC message ({} bytes, unparseable payload)",
+                            text.len()
+                        );
                         let err_resp = IpcResponse::Error {
                             code: "EINVAL".into(),
                             message: "Malformed JSON IPC command".into(),
@@ -1313,10 +1346,20 @@ async fn handle_ipc_command(
                 Ok(_) => IpcResponse::Ok(
                     serde_json::json!({ "valid": true, "path": state.config_path.display().to_string() }),
                 ),
-                Err(e) => IpcResponse::Error {
-                    code: "EINVAL".into(),
-                    message: format!("Config validation error: {}", e),
-                },
+                Err(e) => {
+                    // The parser error quotes the offending TOML lines, which
+                    // can contain secrets. Log it locally, return a generic
+                    // message to the caller.
+                    warn!(
+                        "Configuration validation failed for {}: {}",
+                        state.config_path.display(),
+                        e
+                    );
+                    IpcResponse::Error {
+                        code: "EINVAL".into(),
+                        message: "Configuration file is not valid".into(),
+                    }
+                }
             }
         }
         IpcCommand::EventsList { .. }

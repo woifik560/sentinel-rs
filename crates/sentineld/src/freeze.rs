@@ -154,15 +154,17 @@ impl NfqueueHoldManager {
     ///
     /// Uses disjoint bitmasks ([31:24]=0x5E, [23]=reval flag, [22:0]=flow_id) to eliminate any bit collision!
     pub fn setup_nftables_rule() -> anyhow::Result<()> {
-        Self::setup_nftables_rule_with_bypass(true)
+        Self::setup_nftables_rule_with_bypass(crate::network::nftables::nfqueue_bypass())
     }
 
     /// Configure kernel nftables rule with optional Fail-Safe queue bypass.
     ///
     /// When `use_bypass` is true (recommended for desktop), if sentineld is stopped or crashes,
     /// Netfilter automatically bypasses the queue instead of dropping all desktop network traffic.
+    /// Set `nfqueue_bypass = false` in the configuration for fail-closed server deployments.
     pub fn setup_nftables_rule_with_bypass(use_bypass: bool) -> anyhow::Result<()> {
-        crate::network::nftables::NftablesManager::setup_rules(use_bypass)
+        crate::network::nftables::set_nfqueue_bypass(use_bypass);
+        crate::network::nftables::NftablesManager::setup_rules()
     }
 
     /// Graceful cleanup of Netfilter rules upon daemon shutdown/restart.

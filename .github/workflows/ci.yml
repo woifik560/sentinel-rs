@@ -9,21 +9,28 @@ on:
 env:
   CARGO_TERM_COLOR: always
 
+# NOTE ON ACTION PINNING
+# Every third-party action is pinned to a full commit SHA, never to a branch or
+# a floating tag. A tag such as `@v4` or `@master` can be re-pointed by the
+# upstream repository at any moment, which would let an attacker execute
+# arbitrary code inside a workflow that has access to the repository's secrets
+# and artefacts. Dependabot (see .github/dependabot.yml) keeps the pinned SHAs
+# up to date, so pinning costs nothing in maintenance.
 jobs:
   check-and-test:
     name: Build & Test (Userspace)
     runs-on: ubuntu-latest
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy, rustfmt
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -34,38 +41,44 @@ jobs:
             ${{ runner.os }}-cargo-
 
       - name: Workspace check
-        run: cargo check --workspace --all-targets
+        run: cargo check --locked --workspace --all-targets
 
       - name: Run unit & integration tests
-        run: cargo test --workspace --tests
+        run: cargo test --locked --workspace --tests
 
       - name: Check code formatting
         run: cargo fmt --all -- --check
 
       - name: Run clippy linter
-        run: cargo clippy --workspace --all-targets -- -D warnings
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
       - name: Run SLA Performance Benchmarks (TASK-P1-21)
-        run: cargo bench --bench sla_benchmarks
+        run: cargo bench --locked --bench sla_benchmarks
 
       - name: Install cargo-audit
-        uses: taiki-e/install-action@cargo-audit
+        uses: taiki-e/install-action@edc66f659937b25053eb3c2c7df64ad723da45a4 # cargo-audit
 
       - name: Security Audit & Vulnerability Check
         run: cargo audit
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@f5cc7d03683debe65c662bee726969071a274f04 # cargo-deny
+
+      - name: Dependency policy check (licenses, bans, duplicates)
+        run: cargo deny check
 
   ring0-kernel-test:
     name: Ring-0 Kernel Test (QEMU / Linux 6.x BPF LSM)
     runs-on: ubuntu-24.04
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
 
       - name: Cache Cargo dependencies
-        uses: actions/cache@v4
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.cargo/registry
@@ -90,7 +103,7 @@ jobs:
           fi
 
       - name: Pre-build test binaries on host runner
-        run: cargo test --workspace --tests --no-run
+        run: cargo test --locked --workspace --tests --no-run
 
       - name: Prepare host Linux 6.x kernel for QEMU boot
         run: |
@@ -101,9 +114,9 @@ jobs:
           ls -lh ./bzImage-6.x
 
       - name: Run Ring-0 test suite in QEMU VM via vmtest
-        uses: danobi/vmtest-action@master
+        uses: danobi/vmtest-action@c0fe6f82e21db9b9a8105f2a385e8a6e3fff2d23 # master
         with:
           name: "linux-6.x-ring0-bpf-lsm"
           kernel: "./bzImage-6.x"
           kernel_args: "console=ttyS0 root=/dev/ram0 rw lsm=landlock,lockdown,yama,bpf quiet"
-          command: "cargo test --workspace --tests"
+          command: "cargo test --locked --workspace --tests"

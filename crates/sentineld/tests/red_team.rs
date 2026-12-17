@@ -573,13 +573,9 @@ mod sentineld_mock_policy {
             dest_domain: Option<&str>,
         ) -> bool {
             let s = path.to_string_lossy();
-            if s.ends_with("/ssh")
+            s.ends_with("/ssh")
                 && dest_port == 22
                 && (dest_domain == Some("github.com") || dest_ip == Some("140.82.112.3"))
-            {
-                return true;
-            }
-            false
         }
     }
 }

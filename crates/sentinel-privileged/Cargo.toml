@@ -16,3 +16,6 @@ tracing-subscriber = { workspace = true }
 anyhow = { workspace = true }
 nix = { version = "0.29", features = ["signal", "process", "socket", "user", "fs"] }
 libc = "0.2"
+# Shared constants (NFQUEUE number) need a single source of truth: if the two
+# crates disagree, marked traffic stops being inspected (fail-open).
+sentinel-common = { path = "../sentinel-common" }

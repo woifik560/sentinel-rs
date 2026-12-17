@@ -178,6 +178,12 @@ impl StorageManager {
         limit: usize,
         offset: usize,
     ) -> rusqlite::Result<Vec<StoredIncidentRecord>> {
+        // Clamp the caller-supplied limit. `limit as i64` turns a huge usize
+        // into a negative value, and SQLite reads a negative LIMIT as "no
+        // limit" — which would load the whole incidents table into memory.
+        const MAX_INCIDENT_PAGE: usize = 1000;
+        let limit = limit.clamp(1, MAX_INCIDENT_PAGE);
+
         let conn = open_sqlite_connection(&self.db_path)?;
         let mut stmt = conn.prepare(
             "SELECT incident_id, created_at, updated_at, severity, risk_score, process_key, status, verdict, human_summary, details_json

@@ -7,8 +7,9 @@ Before=network-online.target
 
 [Service]
 Type=notify
+User=sentinel
+Group=sentinel
 ExecStart=/usr/local/bin/sentineld --config /etc/sentinel/config.toml --rules /etc/sentinel/rules.toml
-ExecStopPost=-/usr/sbin/nft delete table inet sentinel
 Restart=always
 RestartSec=3s
 WatchdogSec=15s
@@ -24,9 +25,20 @@ LogsDirectory=sentinel
 # -------------------------------------------------------------
 # Privilege Separation & Linux Capabilities Minimization (TASK-P0-09)
 # Dropped CAP_SYS_ADMIN and CAP_SYS_PTRACE; minimized to least privilege
+#
+# CAP_NET_ADMIN is deliberately NOT granted here: writing nftables rules is
+# the privileged helper's job, and the helper builds and validates every
+# ruleset itself. Keeping the capability on the daemon would make the
+# privilege boundary nominal rather than real, because the daemon could then
+# write arbitrary firewall rules on its own.
+#
+# CAP_KILL is retained: terminating a process owned by another user requires
+# it, and the daemon's terminate sequence (SIGSTOP -> re-verify -> SIGTERM ->
+# SIGKILL) has to run in one process to re-check identity between signals.
+# Without it the EDR cannot stop malware running as another user.
 # -------------------------------------------------------------
-AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_NET_ADMIN CAP_KILL CAP_DAC_READ_SEARCH
-CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_NET_ADMIN CAP_KILL CAP_DAC_READ_SEARCH
+AmbientCapabilities=CAP_BPF CAP_PERFMON CAP_KILL CAP_DAC_READ_SEARCH
+CapabilityBoundingSet=CAP_BPF CAP_PERFMON CAP_KILL CAP_DAC_READ_SEARCH
 
 # -------------------------------------------------------------
 # OS & Process Hardening Directives

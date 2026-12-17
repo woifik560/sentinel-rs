@@ -42,10 +42,11 @@ impl NetworkProtectionManager {
     }
 
     pub fn initialize(&self, use_bypass: bool) -> anyhow::Result<()> {
-        // Check and recover leftover/expired lockout state upon daemon startup
+        // Check and recover leftover/expired anti-lockout state upon daemon startup
         sentinel_privileged::server::PrivilegedExecutor::check_and_recover_lockout_state();
         let _ = self.nfqueue.start();
-        NftablesManager::setup_rules(use_bypass)
+        crate::network::nftables::set_nfqueue_bypass(use_bypass);
+        NftablesManager::setup_rules()
     }
 
     pub fn shutdown(&self) {

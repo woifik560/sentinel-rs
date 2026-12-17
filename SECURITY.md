@@ -15,6 +15,23 @@ Sentinel-RS adheres to strict security design invariants:
 
 If you discover a security vulnerability in Sentinel-RS:
 1. Please **do not** open a public issue on GitHub.
-2. Email the vulnerability report directly to: `security@sentinel-rs.local` or the maintainer `antonputin732@gmail.com`.
-3. Provide reproduction steps, kernel version (`uname -r`), and affected component.
-4. The security team will acknowledge receipt within 48 hours and work on a coordinated disclosure timeline.
+2. Report it privately through **GitHub Security Advisories**:
+   [Security tab → Report a vulnerability](https://github.com/woifik560/sentinel-rs/security/advisories/new).
+   This is the preferred channel: it reaches the maintainers without exposing
+   the report to third parties, and it does not depend on mail delivery.
+3. If GitHub advisories are unavailable, email the maintainer directly at
+   `antonputin732@gmail.com`. Please do not use a placeholder or non-routable
+   domain: an address that does not receive mail makes responsible disclosure
+   impossible.
+4. Provide reproduction steps, kernel version (`uname -r`), and affected component.
+5. The security team will acknowledge receipt within 48 hours and work on a coordinated disclosure timeline.
+
+### 2.1 What to include
+
+| Field | Notes |
+|---|---|
+| Affected version | `sentinel-rs` version or commit SHA |
+| Component | `sentineld`, `sentinel-privileged`, `sentinel-ebpf`, `sntctl` |
+| Kernel | `uname -r` (BPF LSM and `pidfd` behaviour is kernel dependent) |
+| Reproduction | Exact commands, including the IPC payload where relevant |
+| Impact | What the attacker gains: privilege escalation, firewall bypass, information disclosure, denial of service |

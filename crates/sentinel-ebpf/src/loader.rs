@@ -583,9 +583,9 @@ fn start_fanotify_collector(tx: mpsc::Sender<EbpfEvent>) {
     }
 
     let mark_mask = if is_perm_mode {
-        FAN_OPEN_PERM | FAN_ACCESS_PERM | libc::FAN_OPEN as u64
+        FAN_OPEN_PERM | FAN_ACCESS_PERM | libc::FAN_OPEN
     } else {
-        libc::FAN_OPEN as u64
+        libc::FAN_OPEN
     };
 
     // Mark target directories containing secrets and binaries
@@ -609,7 +609,7 @@ fn start_fanotify_collector(tx: mpsc::Sender<EbpfEvent>) {
                     libc::fanotify_mark(
                         fan_fd,
                         libc::FAN_MARK_ADD,
-                        mark_mask | libc::FAN_EVENT_ON_CHILD as u64,
+                        mark_mask | libc::FAN_EVENT_ON_CHILD,
                         libc::AT_FDCWD,
                         c_target.as_ptr(),
                     )
@@ -665,7 +665,7 @@ fn start_fanotify_collector(tx: mpsc::Sender<EbpfEvent>) {
             }
 
             // Handle queue overflow
-            if (meta.mask & libc::FAN_Q_OVERFLOW as u64) != 0 {
+            if (meta.mask & libc::FAN_Q_OVERFLOW) != 0 {
                 warn!("fanotify queue overflow detected! Events dropped by kernel.");
                 offset += meta.event_len as usize;
                 continue;
@@ -674,15 +674,20 @@ fn start_fanotify_collector(tx: mpsc::Sender<EbpfEvent>) {
             if meta.fd >= 0 {
                 let is_perm_event = (meta.mask & (FAN_OPEN_PERM | FAN_ACCESS_PERM)) != 0;
                 let proc_fd_path = format!("/proc/self/fd/{}", meta.fd);
-                let mut should_deny = false;
+                let should_deny = false;
 
                 // Extract real inode, device, and owner UID via fstat on real file descriptor
                 let mut stat_buf: libc::stat = unsafe { std::mem::zeroed() };
-                let (real_dev, real_ino, real_owner_uid) = if unsafe { libc::fstat(meta.fd, &mut stat_buf) } == 0 {
-                    (stat_buf.st_dev as u64, stat_buf.st_ino as u64, stat_buf.st_uid as u32)
-                } else {
-                    (0, 0, 0)
-                };
+                let (real_dev, real_ino, real_owner_uid) =
+                    if unsafe { libc::fstat(meta.fd, &mut stat_buf) } == 0 {
+                        (
+                            stat_buf.st_dev as u64,
+                            stat_buf.st_ino as u64,
+                            stat_buf.st_uid as u32,
+                        )
+                    } else {
+                        (0, 0, 0)
+                    };
 
                 if let Ok(target_path) = std::fs::read_link(&proc_fd_path) {
                     let path_str = target_path.to_string_lossy();

@@ -5,6 +5,21 @@ use std::path::PathBuf;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 
+/// Default location of the privileged helper socket.
+pub const DEFAULT_PRIVILEGED_SOCKET: &str = "/run/sentinel/privileged.sock";
+
+/// Resolves the privileged helper socket path.
+///
+/// `SENTINEL_PRIVILEGED_SOCKET` overrides the default. It exists so that the
+/// helper and its client can be pointed at a different location in tests and
+/// in non-standard deployments; the production default is unchanged.
+pub fn privileged_socket_path() -> PathBuf {
+    PathBuf::from(
+        std::env::var("SENTINEL_PRIVILEGED_SOCKET")
+            .unwrap_or_else(|_| DEFAULT_PRIVILEGED_SOCKET.to_string()),
+    )
+}
+
 pub struct PrivilegedClient {
     socket_path: PathBuf,
 }
@@ -12,7 +27,7 @@ pub struct PrivilegedClient {
 impl Default for PrivilegedClient {
     fn default() -> Self {
         Self {
-            socket_path: PathBuf::from("/run/sentinel/privileged.sock"),
+            socket_path: privileged_socket_path(),
         }
     }
 }
@@ -27,15 +42,28 @@ impl PrivilegedClient {
     }
 
     pub async fn execute(&self, op: PrivilegedOp) -> anyhow::Result<PrivilegedResult> {
+        use std::time::Duration;
+
         let mut stream = UnixStream::connect(&self.socket_path).await?;
         let payload = serde_json::to_string(&op)?;
         stream.write_all(payload.as_bytes()).await?;
         stream.write_all(b"\n").await?;
         stream.flush().await?;
 
-        let mut buffer = Vec::new();
-        let mut take_stream = stream.take(65536);
-        take_stream.read_to_end(&mut buffer).await?;
+        // Bound the round trip: a helper that never answers must not block the
+        // caller indefinitely.
+        let read = async {
+            let mut buffer = Vec::new();
+            let mut take_stream = stream.take(65536);
+            take_stream.read_to_end(&mut buffer).await?;
+            Ok::<Vec<u8>, std::io::Error>(buffer)
+        };
+
+        let buffer = tokio::time::timeout(Duration::from_secs(5), read)
+            .await
+            .map_err(|_| {
+                anyhow::anyhow!("timed out waiting for the privileged helper response")
+            })??;
 
         let resp: PrivilegedResult = serde_json::from_slice(&buffer)?;
         Ok(resp)

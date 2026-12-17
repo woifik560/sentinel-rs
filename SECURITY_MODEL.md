@@ -5,7 +5,7 @@
 Sentinel-RS operates under a strict Zero-Trust Host Security paradigm:
 1. **Zero Graphical Dependencies**: Removal of all X11, Wayland, and Slint components eliminates GUI-based privilege escalations, synthetic input hijacking, window injection, and graphical IPC snooping.
 2. **Autonomous Determinism**: Prevention, detection, and response decisions occur autonomously via deterministic rules and mathematical risk compounding without requiring interactive user prompts.
-3. **Fail-Closed Default**: In the presence of ambiguous kernel events, saturated queues, or malformed IPC messages, the agent enforces a fail-closed posture for critical threats.
+3. **Fail-Closed Default**: In the presence of ambiguous kernel events, saturated queues, or malformed IPC messages, the agent enforces a fail-closed posture for critical threats. The one deliberate exception is the NFQUEUE fail-safe mode, which is an explicit, documented deployment choice (`nfqueue_bypass` in `config.toml`) rather than a default — see [PRIVILEGE_MODEL.md §5](PRIVILEGE_MODEL.md).
 4. **Kernel-Authenticated Trust Boundaries**: All administrative IPC interactions are authenticated directly by the Linux kernel using `SO_PEERCRED`. No tokens, passwords, or shared secrets are transmitted.
 5. **Anti-PID-Reuse & Safe Signal Delivery Guarantee**: Process identity incorporates start timestamps from `/proc/<pid>/stat`, canonical executable path, and inode to eliminate Time-of-Check to Time-of-Use (TOCTOU) races. Process control relies on Linux `pidfd` (`pidfd_open`, `pidfd_send_signal`, `libc::poll`), ensuring signals are delivered exclusively to the verified process instance.
 
@@ -14,8 +14,19 @@ Sentinel-RS operates under a strict Zero-Trust Host Security paradigm:
 ## 2. Authentication and Access Control (RBAC)
 
 Sentinel-RS exposes two Unix Domain Sockets located within `/run/sentinel/`:
-- **Management Socket**: `/run/sentinel/sentinel.sock` (Permissions: `0660`, owner: `root:root`).
-- **Read-Only Telemetry Socket**: `/run/sentinel/sentinel-ro.sock` (Permissions: `0666`, owner: `root:root`).
+- **Management Socket**: `/run/sentinel/sentinel.sock` (Permissions: `0660`, owner: `sentinel:sentinel` — the daemon runs as `User=sentinel`/`Group=sentinel`; the group is additionally set to the configured operator group, `SENTINEL_OPERATOR_GID`, defaulting to `sentinel`).
+- **Read-Only Telemetry Socket**: `/run/sentinel/sentinel-ro.sock` (Permissions: `0666`, owner: `sentinel:sentinel`).
+
+A third socket, `/run/sentinel/privileged.sock` (Permissions: `0660`, owner `root`, group `sentinel`), belongs to the privileged helper and is documented in [PRIVILEGE_MODEL.md](PRIVILEGE_MODEL.md).
+
+> **Note on the read-only socket:** its `0666` mode is deliberate — the socket
+> carries telemetry for unprivileged local consumers, and connecting to a Unix
+> socket requires write permission on the socket file. Restricting it to a group
+> would remove that capability. The telemetry it exposes is limited to
+> non-sensitive operational data, and handlers reachable over it return
+> sanitised errors: `ConfigValidate`, for example, logs the parser failure
+> locally and returns a generic message rather than echoing configuration
+> content back to the caller.
 
 ### 2.1 Kernel-Level Peer Credential Validation (`SO_PEERCRED`)
 When a client connects to either socket, `sentineld` queries `SO_PEERCRED` via `nix::sys::socket::getsockopt`:

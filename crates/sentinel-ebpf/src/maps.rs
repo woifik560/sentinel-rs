@@ -475,12 +475,7 @@ impl TaintHygiene {
         }
 
         // 2. Binary must have integrity verified (trusted package or root-owned non-writable)
-        let has_integrity = is_trusted_pkg || (inode_uid == 0 && (inode_mode & 0o022) == 0);
-        if !has_integrity {
-            return false;
-        }
-
-        true
+        is_trusted_pkg || (inode_uid == 0 && (inode_mode & 0o022) == 0)
     }
 
     /// Determines whether a process is an OS-level IPC broker or graphical compositor.

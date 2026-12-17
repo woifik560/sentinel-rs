@@ -65,20 +65,10 @@ pub struct PacketMetadata {
 
 /// Internal command sent to the NFQUEUE worker thread.
 enum QueueCommand {
-    RegisterPacket {
-        incident_id: String,
-        packet_id: u32,
-    },
-    AcceptIncident {
-        incident_id: String,
-    },
-    DropIncident {
-        incident_id: String,
-    },
-    DirectVerdict {
-        packet_id: u32,
-        accept: bool,
-    },
+    RegisterPacket { incident_id: String, packet_id: u32 },
+    AcceptIncident { incident_id: String },
+    DropIncident { incident_id: String },
+    DirectVerdict { packet_id: u32, accept: bool },
     Shutdown,
 }
 
@@ -230,12 +220,7 @@ impl NfqueueManager {
 
                 #[cfg(not(target_os = "linux"))]
                 {
-                    run_fallback_worker(
-                        fallback_map,
-                        metrics,
-                        is_running,
-                        &mut rx,
-                    );
+                    run_fallback_worker(fallback_map, metrics, is_running, &mut rx);
                 }
             })?;
 
@@ -270,7 +255,9 @@ impl NfqueueManager {
         let mut map = self.held_packets_fallback.write().unwrap();
         if let Some(packet_ids) = map.remove(incident_id) {
             for packet_id in packet_ids {
-                self.metrics.packets_accepted.fetch_add(1, Ordering::Relaxed);
+                self.metrics
+                    .packets_accepted
+                    .fetch_add(1, Ordering::Relaxed);
                 info!("NFQUEUE: Issuing NF_ACCEPT for packet {}", packet_id);
             }
         }
@@ -310,6 +297,7 @@ impl NfqueueManager {
 }
 
 #[cfg(target_os = "linux")]
+#[allow(clippy::too_many_arguments)]
 fn run_linux_nfqueue_worker(
     queue_num: u16,
     max_len: u32,
@@ -378,11 +366,17 @@ fn run_linux_nfqueue_worker(
                             if let Some((mut msg, _)) = held_messages.remove(&pid) {
                                 msg.set_verdict(Verdict::Accept);
                                 if let Err(e) = queue.verdict(msg) {
-                                    error!("NFQUEUE: Failed to deliver NF_ACCEPT for {}: {}", pid, e);
+                                    error!(
+                                        "NFQUEUE: Failed to deliver NF_ACCEPT for {}: {}",
+                                        pid, e
+                                    );
                                     metrics.queue_errors.fetch_add(1, Ordering::Relaxed);
                                 } else {
                                     metrics.packets_accepted.fetch_add(1, Ordering::Relaxed);
-                                    debug!("NFQUEUE: Real NF_ACCEPT delivered to kernel for packet {}", pid);
+                                    debug!(
+                                        "NFQUEUE: Real NF_ACCEPT delivered to kernel for packet {}",
+                                        pid
+                                    );
                                 }
                             }
                         }
@@ -398,7 +392,10 @@ fn run_linux_nfqueue_worker(
                                     metrics.queue_errors.fetch_add(1, Ordering::Relaxed);
                                 } else {
                                     metrics.packets_dropped.fetch_add(1, Ordering::Relaxed);
-                                    debug!("NFQUEUE: Real NF_DROP delivered to kernel for packet {}", pid);
+                                    debug!(
+                                        "NFQUEUE: Real NF_DROP delivered to kernel for packet {}",
+                                        pid
+                                    );
                                 }
                             }
                         }
@@ -406,7 +403,11 @@ fn run_linux_nfqueue_worker(
                 }
                 QueueCommand::DirectVerdict { packet_id, accept } => {
                     if let Some((mut msg, _)) = held_messages.remove(&packet_id) {
-                        msg.set_verdict(if accept { Verdict::Accept } else { Verdict::Drop });
+                        msg.set_verdict(if accept {
+                            Verdict::Accept
+                        } else {
+                            Verdict::Drop
+                        });
                         let _ = queue.verdict(msg);
                         if accept {
                             metrics.packets_accepted.fetch_add(1, Ordering::Relaxed);
@@ -418,7 +419,11 @@ fn run_linux_nfqueue_worker(
                 QueueCommand::Shutdown => {
                     info!("NFQUEUE: Shutdown requested. Releasing all held packets...");
                     for (_, (mut msg, _)) in held_messages.drain() {
-                        msg.set_verdict(if fail_open { Verdict::Accept } else { Verdict::Drop });
+                        msg.set_verdict(if fail_open {
+                            Verdict::Accept
+                        } else {
+                            Verdict::Drop
+                        });
                         let _ = queue.verdict(msg);
                     }
                     let _ = queue.unbind(queue_num);
@@ -436,7 +441,10 @@ fn run_linux_nfqueue_worker(
 
                 // Prevent unbounded memory exhaustion (DoS mitigation)
                 if held_messages.len() >= (max_len * 2) as usize {
-                    warn!("NFQUEUE: Internal buffer full ({} packets). Dropping oldest packet.", held_messages.len());
+                    warn!(
+                        "NFQUEUE: Internal buffer full ({} packets). Dropping oldest packet.",
+                        held_messages.len()
+                    );
                     if let Some(oldest_key) = held_messages.keys().copied().next() {
                         if let Some((mut old_msg, _)) = held_messages.remove(&oldest_key) {
                             old_msg.set_verdict(Verdict::Drop);
@@ -447,7 +455,10 @@ fn run_linux_nfqueue_worker(
                 }
 
                 held_messages.insert(packet_id, (msg, Instant::now()));
-                debug!("NFQUEUE: Received packet {} from Netfilter (mark: 0x{:08x})", packet_id, mark);
+                debug!(
+                    "NFQUEUE: Received packet {} from Netfilter (mark: 0x{:08x})",
+                    packet_id, mark
+                );
             }
             Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
                 // No packet ready, sleep briefly to avoid pegging CPU in nonblocking mode
@@ -476,7 +487,11 @@ fn run_linux_nfqueue_worker(
                     "NFQUEUE: Packet {} timed out after {}s awaiting verdict! Applying policy ({:?})",
                     pid, timeout.as_secs(), if fail_open { "Accept" } else { "Drop" }
                 );
-                msg.set_verdict(if fail_open { Verdict::Accept } else { Verdict::Drop });
+                msg.set_verdict(if fail_open {
+                    Verdict::Accept
+                } else {
+                    Verdict::Drop
+                });
                 let _ = queue.verdict(msg);
                 if fail_open {
                     metrics.packets_accepted.fetch_add(1, Ordering::Relaxed);
@@ -489,7 +504,11 @@ fn run_linux_nfqueue_worker(
 
     // Clean exit
     for (_, (mut msg, _)) in held_messages.drain() {
-        msg.set_verdict(if fail_open { Verdict::Accept } else { Verdict::Drop });
+        msg.set_verdict(if fail_open {
+            Verdict::Accept
+        } else {
+            Verdict::Drop
+        });
         let _ = queue.verdict(msg);
     }
     let _ = queue.unbind(queue_num);
@@ -532,10 +551,16 @@ fn run_fallback_worker(
                 QueueCommand::DirectVerdict { packet_id, accept } => {
                     if accept {
                         metrics.packets_accepted.fetch_add(1, Ordering::Relaxed);
-                        info!("NFQUEUE [fallback]: Issuing NF_ACCEPT for packet {}", packet_id);
+                        info!(
+                            "NFQUEUE [fallback]: Issuing NF_ACCEPT for packet {}",
+                            packet_id
+                        );
                     } else {
                         metrics.packets_dropped.fetch_add(1, Ordering::Relaxed);
-                        info!("NFQUEUE [fallback]: Issuing NF_DROP for packet {}", packet_id);
+                        info!(
+                            "NFQUEUE [fallback]: Issuing NF_DROP for packet {}",
+                            packet_id
+                        );
                     }
                 }
                 QueueCommand::Shutdown => {
@@ -557,7 +582,7 @@ mod tests {
         let mut pkt = vec![0u8; 40];
         pkt[0] = 0x45; // Version 4, IHL 5 (20 bytes)
         pkt[9] = 6; // Protocol TCP
-        // Src IP: 192.168.1.50
+                    // Src IP: 192.168.1.50
         pkt[12..16].copy_from_slice(&[192, 168, 1, 50]);
         // Dst IP: 93.184.216.34
         pkt[16..20].copy_from_slice(&[93, 184, 216, 34]);
@@ -570,8 +595,14 @@ mod tests {
         assert_eq!(meta.packet_id, 1001);
         assert_eq!(meta.mark, 0x5e000001);
         assert_eq!(meta.protocol, 6);
-        assert_eq!(meta.src_addr, Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50))));
-        assert_eq!(meta.dst_addr, Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34))));
+        assert_eq!(
+            meta.src_addr,
+            Some(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 50)))
+        );
+        assert_eq!(
+            meta.dst_addr,
+            Some(IpAddr::V4(Ipv4Addr::new(93, 184, 216, 34)))
+        );
         assert_eq!(meta.src_port, Some(44321));
         assert_eq!(meta.dst_port, Some(443));
         assert_eq!(meta.uid, Some(1000));

@@ -33,6 +33,18 @@ pub struct GeneralConfig {
     pub min_kernel_version: String,
     #[serde(default = "default_never_freeze_list")]
     pub never_freeze_allowlist: Vec<String>,
+    /// NFQUEUE fail-safe behaviour when the userspace daemon is unavailable.
+    ///
+    /// `true`  -> netfilter bypasses the queue and accepts the packet
+    ///             (fail-open: a crashed daemon no longer blocks traffic).
+    ///             This is the default because it keeps a desktop usable when
+    ///             the daemon stops.
+    /// `false` -> netfilter drops the packet (fail-closed).
+    ///
+    /// Servers should set this to `false`: traffic is then never inspected, but
+    /// it is also never silently allowed through.
+    #[serde(default = "default_true")]
+    pub nfqueue_bypass: bool,
 }
 
 fn default_mode() -> String {
@@ -158,6 +170,7 @@ impl Default for GeneralConfig {
             aggregate_window_ms: default_aggregate_window_ms(),
             min_kernel_version: default_min_kernel_version(),
             never_freeze_allowlist: default_never_freeze_list(),
+            nfqueue_bypass: default_true(),
         }
     }
 }

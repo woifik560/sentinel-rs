@@ -414,6 +414,7 @@ fn test_selective_isolation_policy_blocks_designated_targets() {
         IsolationTier::Selective,
         &[],
         &policy,
+        true,
     );
     assert!(script.contains("203.0.113.5"));
     assert!(script.contains("tcp dport 4444 counter drop"));
@@ -451,4 +452,14 @@ async fn test_privileged_helper_rejection_for_unauthorized_user() {
     // Test that targeting PID 1 is rejected
     let res_pid1 = PrivilegedExecutor::signal_process(1, libc::SIGTERM, None, None);
     assert!(matches!(res_pid1, PrivilegedResult::Error { ref code, .. } if code == "EPERM"));
+
+    // Test that an out-of-range PID is rejected: `pid as i32` truncation would
+    // turn u32::MAX into -1, and `kill(-1, SIGKILL)` hits every process.
+    let res_overflow = PrivilegedExecutor::signal_process(u32::MAX, libc::SIGTERM, None, None);
+    assert!(matches!(res_overflow, PrivilegedResult::Error { ref code, .. } if code == "EPERM"));
+
+    // Test that a signal without an identity anchor is rejected (fail closed)
+    let res_no_anchor =
+        PrivilegedExecutor::signal_process(std::process::id(), libc::SIGTERM, None, None);
+    assert!(matches!(res_no_anchor, PrivilegedResult::Error { ref code, .. } if code == "EPERM"));
 }

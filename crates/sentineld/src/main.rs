@@ -103,6 +103,11 @@ async fn main() -> anyhow::Result<()> {
         config.general.audit_only = true;
     }
 
+    // NFQUEUE fail-safe mode is a global policy decision: it must be identical
+    // for the holding rules and for every isolation tier, so it is applied once
+    // here, before any firewall operation runs.
+    sentineld::network::nftables::set_nfqueue_bypass(config.general.nfqueue_bypass);
+
     let rules = if rules_path.exists() {
         RulesConfig::load_from_file(&rules_path).map_err(|e| {
             anyhow::anyhow!(
