@@ -70,6 +70,17 @@ jobs:
           rm -rf "$STAGE"
           mkdir -p "$STAGE"
 
+          # Every binary is checked before any archive is created: `tar`
+          # happily produces an empty archive for a missing file, so a failed
+          # build would otherwise be published as a valid-looking release
+          # asset.
+          for BIN in sentineld sentinel-privileged sntctl; do
+            if [ ! -f "target/release/$BIN" ]; then
+              echo "::error::missing build artefact: target/release/$BIN" >&2
+              exit 1
+            fi
+          done
+
           for BIN in sentineld sentinel-privileged sntctl; do
             tar -czf "$STAGE/$BIN-$TAG-linux-x86_64.tar.gz" -C target/release "$BIN"
           done
