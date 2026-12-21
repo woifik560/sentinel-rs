@@ -201,7 +201,7 @@ jobs:
           EOF
 
       - name: Publish the release
-        uses: softprops/action-gh-release@da05d552573ad5aba039eaac05058a918a7bf631 # v2.2.2
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           tag_name: ${{ steps.release.outputs.tag }}
           fail_on_unmatched_files: false
