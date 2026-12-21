@@ -794,7 +794,7 @@ dependencies = [
  "chrono",
  "serde",
  "serde_json",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "toml",
  "uuid",
 ]
@@ -810,7 +810,7 @@ dependencies = [
  "sentinel-common",
  "serde",
  "sha2",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "tokio",
  "tracing",
 ]
@@ -849,7 +849,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "tokio",
  "toml",
  "tracing",
@@ -974,7 +974,7 @@ dependencies = [
  "sentinel-common",
  "serde",
  "serde_json",
- "thiserror 1.0.69",
+ "thiserror 2.0.21",
  "tokio",
  "toml",
 ]
